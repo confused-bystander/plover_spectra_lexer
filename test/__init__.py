@@ -3,7 +3,7 @@
 import json
 import os
 
-_translations_path = os.path.join(os.path.dirname(__file__), "..", "data", "translations.json")
+_translations_path = os.path.join(os.path.dirname(__file__), "data", "translations.json")
 with open(_translations_path) as fp:
     TEST_TRANSLATIONS = json.load(fp)
 del _translations_path

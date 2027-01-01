@@ -69,12 +69,20 @@ class StenoResourceIO:
 
     def load_rules(self, filename:str) -> StenoRuleList:
         """ Load a list of steno rules from CSON. """
-        d = self._io.load_json_dict(filename)
+        return self.parse_rules(self.load_rule_data(filename))
+
+    def load_rule_data(self, filename:str) -> dict:
+        """ Load raw steno rule data from CSON without parsing it. """
+        return self._io.load_json_dict(filename)
+
+    def parse_rules(self, d:dict) -> StenoRuleList:
+        """ Parse raw rule data into rules."""
         sub_parser = TextSubstitutionParser()
         parser = StenoRuleParser(self._rule_factory, sub_parser)
         for name, data in d.items():
             parser.add_json_data(name, data)
         return [parser.parse(name) for name in d]
+
 
     def load_board_defs(self, filename:str) -> StenoBoardDefinitions:
         """ Load steno board graphics definitions from CSON. """
