@@ -31,6 +31,7 @@ class StenoRule(FrozenStruct):
     is_stroke = False     # Exact match for a single stroke, not part of one. Handled by exact dict lookup.
     is_word = False       # Exact match for a single word (whitespace separated).
     is_rare = False       # Applies to very few words and could specifically cause false positives.
+    is_proper = False     # Proper noun marker. First stroke only. Text must contain capital.
 
     # Appearance-related flags:
     is_inversion = False  # Inversion of steno order. Child rule keys will be out of order with respect to parent.

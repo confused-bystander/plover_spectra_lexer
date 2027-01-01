@@ -29,6 +29,43 @@ class DelimiterMatcher(IRuleMatcher):
         return []
 
 
+class ProperNounMatcher(IRuleMatcher):
+    """ Matches proper noun markers, such as Lapwing's number key. """
+
+    def __init__(self, key_sep:str) -> None:
+        self._key_sep = key_sep
+        self._rules = []
+
+    def add(self, rule:IRule) -> None:
+        self._rules.append(rule)
+
+    def match(self, skeys:str, letters:str, all_skeys:str, all_letters:str) -> RuleMatches:
+        """ Require the first stroke and at least one captial letter in the translation. """
+        sep = self._key_sep
+        if skeys.count(sep) != all_skeys.count(sep) or all_letters == all_letters.lower():
+            return []
+        matches = []
+        for rule in self._rules:
+            if skeys.startswith(rule.skeys):
+                offset = self._find(rule.letters, letters, all_letters)
+                if offset >= 0:
+                    matches.append((rule, skeys[len(rule.skeys):], offset))
+        return matches
+
+    @staticmethod
+    def _find(spelling:str, letters:str, all_letters:str) -> int:
+        """ Return the offset of <spelling> in the remaining letters where it starts with a captial, or -1.
+            Offsets come from the original text, because lowercasing a whole string can change its length. """
+        if not spelling:
+            return 0
+        remaining = all_letters[len(all_letters) - len(letters):]
+        size, target = len(spelling), spelling.lower()
+        for i, char in enumerate(remaining):
+            if char.isupper() and remaining[i:i + size].lower() == target:
+                return i
+        return -1
+
+
 class SpecialMatcher(IRuleMatcher):
     """ Handles special steno rules individually in code. """
 
