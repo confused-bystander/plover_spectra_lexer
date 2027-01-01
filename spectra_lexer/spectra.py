@@ -1,10 +1,14 @@
+import copy
+import os
+
+from spectra_lexer.theory import BUILTIN, Theory, load_theory, merge_rules
 from spectra_lexer.board.layout import GridLayoutEngine
 from spectra_lexer.board.tfrm import TextTransformer
 from spectra_lexer.lexer.composite import PriorityRuleMatcher
 from spectra_lexer.lexer.exact import StrokeMatcher, WordMatcher
 from spectra_lexer.lexer.lexer import LexerRule, StenoLexer
 from spectra_lexer.lexer.prefix import UnorderedPrefixMatcher
-from spectra_lexer.lexer.special import DelimiterMatcher, SpecialMatcher
+from spectra_lexer.lexer.special import DelimiterMatcher, ProperNounMatcher, SpecialMatcher
 from spectra_lexer.options import SpectraOptions
 from spectra_lexer.resource.board import FillColors, StenoBoardDefinitions
 from spectra_lexer.resource.keys import converter_from_keymap, StenoKeyConverter, StenoKeyLayout
@@ -29,7 +33,22 @@ class Spectra:
         self._opts = opts
         self.translations_paths = opts.translations_paths()
         self.index_path = opts.index_path()
+        if self.theory.name != BUILTIN:
+            # Rule IDs differ between theories, so each one gets its own examples index.
+            root, ext = os.path.splitext(self.index_path)
+            self.index_path = f"{root}.{self.theory.name}{ext}"
         self.cfg_path = opts.config_path()
+
+    def with_theory(self, name:str="", theories_path:str="") -> "Spectra":
+        """ Return a new container with the same options but different theory (config). """
+        opts = copy.copy(self._opts)
+        opts.theory = name
+        if theories_path:
+            opts.theories = theories_path
+        return Spectra(opts, parse_args=False)
+
+    def theories_path(self) -> str:
+        return self._opts.theories_path()
 
     class Component:
         """ Property-like descriptor to create a component if it does not exist, then save it over the attribute. """
@@ -73,15 +92,25 @@ class Spectra:
         return converter_from_keymap(self.keymap)
 
     @Component
+    def theory(self) -> Theory:
+        """ Load the selected theory configuration. """
+        opts = self._opts
+        return load_theory(opts.theories_path(), opts.rules_path(), opts.theory)
+
+    @Component
     def rules(self) -> StenoRuleList:
         """ Load and verify the built-in steno rules. """
-        rules_path = self._opts.rules_path()
-        rules = self.resource_io.load_rules(rules_path)
+        data = merge_rules(self.theory, self.resource_io.load_rule_data)
         keymap = self.keymap
         delimiters = {keymap.sep, keymap.split}
         valid_rtfcre = delimiters.union(keymap.left, keymap.center, keymap.right)
-        for rule in rules:
-            rule.verify(valid_rtfcre, delimiters)
+        try:
+            rules = self.resource_io.parse_rules(data)
+            for rule in rules:
+                rule.verify(valid_rtfcre, delimiters)
+        except (AssertionError, KeyError, RecursionError) as e:
+            # Bad key chars, or reference to a missing or circular rule.
+            raise ValueError(f"Invalid rules in theory '{self.theory.name}': {type(e).__name__}: {e}") from e
         return rules
 
     @Component
@@ -125,6 +154,7 @@ class Spectra:
         prefix_matcher = UnorderedPrefixMatcher(key_sep, key_special)
         stroke_matcher = StrokeMatcher(key_sep)
         word_matcher = WordMatcher()
+        proper_matcher = ProperNounMatcher(key_sep)
         idmap = {}
         for rule in rules:
             # Convert each rule to lexer format. Rule weight is assigned based on letters matched.
@@ -143,6 +173,8 @@ class Spectra:
             if rule.is_reference:
                 # Reference-only rules are not matched directly.
                 pass
+            elif rule.is_proper:
+                proper_matcher.add(lr)
             elif rule.is_stroke:
                 # Stroke rules are matched only by complete strokes.
                 stroke_matcher.add(lr)
@@ -152,14 +184,18 @@ class Spectra:
             else:
                 # All other rules are added to the tree-based prefix matcher.
                 prefix_matcher.add(lr)
-        matcher_groups.append([prefix_matcher, stroke_matcher, word_matcher])
+        matcher_groups.append([prefix_matcher, stroke_matcher, word_matcher, proper_matcher])
 
         # Use the special matcher only if absolutely nothing else has worked.
         special_matcher = SpecialMatcher(key_sep)
         for pred in SpecialMatcher.Predicate.LIST:
             # Rules with special behavior must be handled case-by-case.
             lr = LexerRule(key_special, "", 0)
-            info = key_special + ": " + pred.desc
+            name = pred.meth_name.replace("_test_rule_", "")
+            desc = self.theory.asterisk.get(name, pred.desc)
+            if desc is False and name != "fallback":
+                continue
+            info = key_special + ": " + (desc or pred.desc)
             rule_factory.push()
             rule = rule_factory.build(key_special, "", info, pred.repl)
             refmap[lr] = rule
