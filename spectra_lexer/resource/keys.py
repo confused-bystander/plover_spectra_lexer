@@ -128,4 +128,7 @@ def converter_from_keymap(keymap:StenoKeyLayout) -> StenoKeyConverter:
     sk_order = {sk: i for i, sk in enumerate(skeys)}
     aliases = dict(zip(skeys, skeys), **keymap.aliases)
     alias_trans = defaultdict(type(None), str.maketrans(aliases))
-    return StenoKeyConverter(keymap.sep, keymap.split, set(center), set(right_skeys), sk_order, alias_trans)
+    """ Number-style outlines use digits as center keys, which also marks where the right side starts. """
+    digit_centers = {k for k, v in keymap.aliases.items() if k.isdigit() and set(v) & set(center)}
+    centers = set(center) | digit_centers
+    return StenoKeyConverter(keymap.sep, keymap.split, centers, set(right_skeys), sk_order, alias_trans)
